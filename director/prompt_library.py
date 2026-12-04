@@ -51,16 +51,36 @@ def _thumb_path(name: str) -> str:
 
 
 def _read_json(name: str, default):
+    path = os.path.join(_root(), name)
     try:
-        with open(os.path.join(_root(), name), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
-        return default
+        # Try to restore from backup if file is corrupted or empty
+        bak_path = f"{path}.bak"
+        if os.path.isfile(bak_path):
+            try:
+                with open(bak_path, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                log.info("Restored %s from backup due to corruption or empty file", name)
+                # Restore the main file from backup
+                shutil.copy2(bak_path, path)
+            except (OSError, ValueError):
+                return default
+        else:
+            return default
     return data if isinstance(data, type(default)) else default
 
 
 def _write_json(name: str, data) -> None:
     path = os.path.join(_root(), name)
+    # Keep a backup of the previous version before writing
+    bak_path = f"{path}.bak"
+    if os.path.isfile(path):
+        try:
+            shutil.copy2(path, bak_path)
+        except OSError:
+            pass  # Ignore backup failures
     tmp = f"{path}.tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(data, fh, ensure_ascii=False, indent=1)
